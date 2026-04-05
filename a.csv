@@ -1,0 +1,38 @@
+date,description,amount,category,notes,is_recurring,currency
+2024-03-01,Coffee shop,5.25,Food & Dining,,false,USD
+2024-03-02,Bus ticket,2.75,Transportation,,false,USD
+2024-03-03,Lunch meal,12.40,Food & Dining,,false,USD
+2024-03-04,Netflix subscription,15.99,Entertainment,monthly,true,USD
+2024-03-05,Grocery store,45.20,Food & Dining,,false,USD
+2024-03-06,Taxi ride,18.60,Transportation,,false,USD
+2024-03-07,Pharmacy purchase,9.80,Health & Fitness,,false,USD
+2024-03-08,Dinner out,28.50,Food & Dining,,false,USD
+2024-03-09,Movie ticket,11.00,Entertainment,,false,USD
+2024-03-10,Coffee shop,4.90,Food & Dining,,false,USD
+2024-03-11,Uber ride,16.75,Transportation,,false,USD
+2024-03-12,Groceries,52.30,Food & Dining,,false,USD
+2024-03-13,Spotify subscription,9.99,Entertainment,monthly,true,USD
+2024-03-14,Gym membership,49.99,Health & Fitness,,true,USD
+2024-03-15,Starbucks coffee,4.50,Food & Dining,morning coffee,false,USD
+2024-03-15,Uber to office,12.00,Transportation,work commute,false,USD
+2024-03-16,Gym membership,49.99,Health & Fitness,,true,USD
+2024-03-17,Grocery shopping,62.30,Food & Dining,,false,USD
+2024-03-18,Snacks,6.70,Food & Dining,,false,USD
+2024-03-19,Petrol,30.00,Transportation,,false,USD
+2024-03-20,Lunch,13.20,Food & Dining,,false,USD
+2024-03-21,Book purchase,22.40,Education,,false,USD
+2024-03-22,Coffee shop,5.60,Food & Dining,,false,USD
+2024-03-23,Taxi ride,17.30,Transportation,,false,USD
+2024-03-24,Dinner,26.90,Food & Dining,,false,USD
+2024-03-25,Online shopping,75.00,Shopping,,false,USD
+2024-03-26,Groceries,48.10,Food & Dining,,false,USD
+2024-03-27,Bus pass,20.00,Transportation,,false,USD
+2024-03-28,Ice cream,3.80,Food & Dining,,false,USD
+2024-03-29,Streaming service,14.99,Entertainment,,true,USD
+2024-03-30,Pharmacy,11.25,Health & Fitness,,false,USD
+2024-03-31,Lunch meal,10.50,Food & Dining,,false,USD
+2024-04-01,Coffee shop,4.75,Food & Dining,,false,USD
+2024-04-02,Uber ride,19.20,Transportation,,false,USD
+2024-04-03,Groceries,55.60,Food & Dining,,false,USD
+2024-04-04,Dinner out,29.40,Food & Dining,,false,USD
+2024-04-05,Snacks,7.15,Food & Dining,,false,USD
