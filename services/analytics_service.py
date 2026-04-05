@@ -91,13 +91,21 @@ class AnalyticsService:
 
         if period == 'daily':
             df['period'] = df['date'].dt.date
+            # Create continuous date range
+            date_range = pd.date_range(start=cutoff.date(), end=pd.Timestamp.today().date(), freq='D')
+            grouped = df.groupby('period')['amount'].sum().reindex(date_range, fill_value=0).reset_index()
+            grouped.columns = ['date', 'total']
         elif period == 'weekly':
             df['period'] = df['date'].dt.to_period('W').apply(lambda r: str(r.start_time.date()))
+            # For weekly, it's harder to fill, but for now keep as is
+            grouped = df.groupby('period')['amount'].sum().reset_index()
+            grouped.columns = ['date', 'total']
         elif period == 'monthly':
             df['period'] = df['date'].dt.to_period('M').apply(lambda r: str(r.start_time.date()))
+            # For monthly, keep as is
+            grouped = df.groupby('period')['amount'].sum().reset_index()
+            grouped.columns = ['date', 'total']
 
-        grouped = df.groupby('period')['amount'].sum().reset_index()
-        grouped.columns = ['date', 'total']
         grouped['total'] = grouped['total'].round(2)
         return grouped.sort_values('date').to_dict(orient='records')
 
