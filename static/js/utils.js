@@ -42,19 +42,50 @@ export const API = {
   },
 };
 
-export function formatCurrency(amount, currency = 'USD') {
+// ── Currency helpers ───────────────────────────────────────────────────────
+
+/** Map of ISO code → unicode symbol for display labels */
+export const CURRENCY_SYMBOLS = {
+  USD: '$', EUR: '€', GBP: '£', INR: '₹',
+  JPY: '¥', CAD: 'CA$', AUD: 'A$', CHF: 'Fr',
+};
+
+const CURRENCY_KEY = 'app_currency';
+
+/** Return the currently selected currency code (default: USD). */
+export function getActiveCurrency() {
+  return localStorage.getItem(CURRENCY_KEY) || 'USD';
+}
+
+/** Persist a new currency code and dispatch a global event so all views refresh. */
+export function setActiveCurrency(code) {
+  localStorage.setItem(CURRENCY_KEY, code);
+  window.dispatchEvent(new CustomEvent('currency-changed', { detail: { currency: code } }));
+}
+
+/** Format an amount.  Uses the user's stored currency by default. */
+export function formatCurrency(amount, currency) {
+  const cur = currency || getActiveCurrency();
   return new Intl.NumberFormat('en-US', {
-    style: 'currency', currency, minimumFractionDigits: 2,
+    style: 'currency', currency: cur, minimumFractionDigits: 2,
   }).format(amount);
 }
 
 export function formatDate(dateStr) {
-  const d = new Date(dateStr + 'T00:00:00');
+  let d = new Date(dateStr);
+  if (isNaN(d.getTime())) {
+    d = new Date(dateStr + 'T00:00:00');
+  }
+  if (isNaN(d.getTime())) return dateStr;
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 export function formatDateShort(dateStr) {
-  const d = new Date(dateStr + 'T00:00:00');
+  let d = new Date(dateStr);
+  if (isNaN(d.getTime())) {
+    d = new Date(dateStr + 'T00:00:00');
+  }
+  if (isNaN(d.getTime())) return dateStr;
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
@@ -105,6 +136,8 @@ export function getCategoryColor(category) {
     'Housing': '#ef4444',
     'Education': '#14b8a6',
     'Travel': '#f97316',
+    'Salary': '#22c55e',
+    'Savings': '#06b6d4',
     'Other': '#6b7280',
   };
   return colors[category] || '#6b7280';
@@ -114,7 +147,7 @@ export function getCategoryIcon(category) {
   const icons = {
     'Food & Dining': '🍽️', 'Transportation': '🚗', 'Shopping': '🛍️',
     'Entertainment': '🎬', 'Health & Fitness': '💪', 'Utilities': '⚡',
-    'Housing': '🏠', 'Education': '📚', 'Travel': '✈️', 'Other': '📦',
+    'Housing': '🏠', 'Education': '📚', 'Travel': '✈️', 'Salary': '💵', 'Savings': '🏦', 'Other': '📦',
   };
   return icons[category] || '💰';
 }

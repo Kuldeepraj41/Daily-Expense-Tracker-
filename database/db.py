@@ -15,20 +15,25 @@ def init_db(app):
 
 def _seed_categories():
     from .models import Category
-    if Category.query.count() == 0:
-        defaults = [
-            Category(name='Food & Dining',    color='#f59e0b', icon='🍽️'),
-            Category(name='Transportation',   color='#3b82f6', icon='🚗'),
-            Category(name='Shopping',         color='#8b5cf6', icon='🛍️'),
-            Category(name='Entertainment',    color='#ec4899', icon='🎬'),
-            Category(name='Health & Fitness', color='#10b981', icon='💪'),
-            Category(name='Utilities',        color='#6366f1', icon='⚡'),
-            Category(name='Housing',          color='#ef4444', icon='🏠'),
-            Category(name='Education',        color='#14b8a6', icon='📚'),
-            Category(name='Travel',           color='#f97316', icon='✈️'),
-            Category(name='Other',            color='#6b7280', icon='📦'),
-        ]
-        db.session.add_all(defaults)
+    defaults = [
+        Category(name='Food & Dining',    color='#f59e0b', icon='🍽️'),
+        Category(name='Transportation',   color='#3b82f6', icon='🚗'),
+        Category(name='Shopping',         color='#8b5cf6', icon='🛍️'),
+        Category(name='Entertainment',    color='#ec4899', icon='🎬'),
+        Category(name='Health & Fitness', color='#10b981', icon='💪'),
+        Category(name='Utilities',        color='#6366f1', icon='⚡'),
+        Category(name='Housing',          color='#ef4444', icon='🏠'),
+        Category(name='Education',        color='#14b8a6', icon='📚'),
+        Category(name='Travel',           color='#f97316', icon='✈️'),
+        Category(name='Salary',           color='#22c55e', icon='💵'),
+        Category(name='Savings',          color='#06b6d4', icon='🏦'),
+        Category(name='Other',            color='#6b7280', icon='📦'),
+    ]
+    # Upsert: add any category that doesn't already exist
+    existing_names = {c.name for c in Category.query.all()}
+    new_cats = [c for c in defaults if c.name not in existing_names]
+    if new_cats:
+        db.session.add_all(new_cats)
         db.session.commit()
 
 

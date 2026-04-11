@@ -1,5 +1,5 @@
 // ── App Controller ─────────────────────────────────────────────────────────
-import { API, formatCurrency, formatDate, showToast, animateNumber, getCategoryColor, getCategoryIcon } from './utils.js';
+import { API, formatCurrency, formatDate, showToast, animateNumber, getCategoryColor, getCategoryIcon, getActiveCurrency, setActiveCurrency, CURRENCY_SYMBOLS } from './utils.js';
 import { renderSpendingLine, renderCategoryDonut, renderBudgetBar, renderForecastLine, renderMonthlyBar } from './charts.js';
 import { initExpenses, loadCategories, renderExpensesTable, openAddModal } from './expenses.js';
 import { initRAG } from './rag.js';
@@ -254,9 +254,16 @@ window.removeBudget = async function(btn) {
   }
 };
 
-// ── Settings ──────────────────────────────────────────────────────────────
+// ── Settings ─────────────────────────────────────────────────────────────
 
-function loadSettings() { /* static page, no data to load */ }
+function loadSettings() {
+  // Restore the persisted currency in the dropdown
+  const sel = document.getElementById('currency-select');
+  if (sel) sel.value = getActiveCurrency();
+
+  // Update the budget form label to reflect the active currency symbol
+  _updateBudgetLabel();
+}
 
 // ── Clear Data Modal ────────────────────────────────────────────────────────
 
@@ -441,6 +448,14 @@ async function saveBudget(e) {
   } catch (err) { showToast('Failed to save budget', 'error'); }
 }
 
+// ── Currency label helper ───────────────────────────────────────────────
+
+function _updateBudgetLabel() {
+  const label = document.getElementById('budget-amount-label');
+  const sym = CURRENCY_SYMBOLS[getActiveCurrency()] || getActiveCurrency();
+  if (label) label.textContent = `Monthly Limit (${sym})`;
+}
+
 // ── Init ──────────────────────────────────────────────────────────────────
 
 async function init() {
@@ -452,6 +467,7 @@ async function init() {
   // Boot
   await initExpenses();
   initRAG();
+  _updateBudgetLabel(); // Match saved currency on load
   loadDashboard();
 
   // Seed buttons (sidebar + settings)
@@ -468,6 +484,31 @@ async function init() {
 
   // CSV upload
   initCSVUpload();
+
+  // ── Currency select (Settings page) ────────────────────────────────────
+  const currSel = document.getElementById('currency-select');
+  if (currSel) {
+    // Restore saved value immediately
+    currSel.value = getActiveCurrency();
+
+    currSel.addEventListener('change', () => {
+      const code = currSel.value;
+      setActiveCurrency(code);   // saves to localStorage + dispatches event
+      const sym = CURRENCY_SYMBOLS[code] || code;
+      showToast(`Currency changed to ${code} (${sym}) — all values updated!`, 'success');
+    });
+  }
+
+  // ── Global currency-changed event → re-render every active view ─────
+  window.addEventListener('currency-changed', () => {
+    loadDashboard();
+    renderExpensesTable();
+    // Re-render whichever secondary section is currently visible
+    if (document.getElementById('section-analytics')?.classList.contains('active')) loadAnalytics();
+    if (document.getElementById('section-budgets')?.classList.contains('active'))   loadBudgets();
+    // Update budget label in Settings
+    _updateBudgetLabel();
+  });
 
   // Reload dashboard when expenses change
   window.addEventListener('expense-changed', loadDashboard);

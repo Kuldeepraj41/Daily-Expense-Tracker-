@@ -1,5 +1,5 @@
 // ── Chart.js Visualisations ────────────────────────────────────────────────
-import { formatCurrency, formatDateShort, getCategoryColor } from './utils.js';
+import { formatCurrency, formatDateShort, getCategoryColor, getActiveCurrency, CURRENCY_SYMBOLS } from './utils.js';
 
 const CHART_DEFAULTS = {
   color: '#94a3b8',
@@ -67,7 +67,7 @@ export function renderSpendingLine(canvasId, data) {
         x: { grid: { color: GRID_COLOR }, ticks: { maxTicksLimit: 10 } },
         y: {
           grid: { color: GRID_COLOR },
-          ticks: { callback: (v) => `$${v}` },
+          ticks: { callback: (v) => `${CURRENCY_SYMBOLS[getActiveCurrency()] || '$'}${v}` },
           beginAtZero: true,
         },
       },
@@ -170,7 +170,7 @@ export function renderBudgetBar(canvasId, data) {
         },
       },
       scales: {
-        x: { grid: { color: GRID_COLOR }, ticks: { callback: (v) => `$${v}` }, beginAtZero: true },
+        x: { grid: { color: GRID_COLOR }, ticks: { callback: (v) => `${CURRENCY_SYMBOLS[getActiveCurrency()] || '$'}${v}` }, beginAtZero: true },
         y: { grid: { display: false } },
       },
     },
@@ -240,7 +240,7 @@ export function renderForecastLine(canvasId, historicalData, forecastData) {
       },
       scales: {
         x: { grid: { color: GRID_COLOR }, ticks: { maxTicksLimit: 12 } },
-        y: { grid: { color: GRID_COLOR }, ticks: { callback: (v) => `$${v}` }, beginAtZero: true },
+        y: { grid: { color: GRID_COLOR }, ticks: { callback: (v) => `${CURRENCY_SYMBOLS[getActiveCurrency()] || '$'}${v}` }, beginAtZero: true },
       },
     },
   });
@@ -292,7 +292,7 @@ export function renderMonthlyBar(canvasId, data) {
       },
       scales: {
         x: { stacked: true, grid: { color: GRID_COLOR } },
-        y: { stacked: true, grid: { color: GRID_COLOR }, ticks: { callback: (v) => `$${v}` }, beginAtZero: true },
+        y: { stacked: true, grid: { color: GRID_COLOR }, ticks: { callback: (v) => `${CURRENCY_SYMBOLS[getActiveCurrency()] || '$'}${v}` }, beginAtZero: true },
       },
     },
   });

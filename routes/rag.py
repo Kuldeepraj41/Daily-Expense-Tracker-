@@ -18,10 +18,12 @@ def rag_query():
     if not user_query:
         return jsonify({'error': 'Query cannot be empty'}), 400
 
+    currency = data.get('currency', 'USD').strip().upper() or 'USD'
+
     expenses = ExpenseService.get_all()
     budgets = ExpenseService.get_budgets()
 
-    result = _rag.query(user_query, expenses, budgets)
+    result = _rag.query(user_query, expenses, budgets, currency=currency)
     return jsonify(result)
 
 

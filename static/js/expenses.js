@@ -1,5 +1,5 @@
 // ── Expense Management UI ──────────────────────────────────────────────────
-import { API, formatCurrency, formatDate, showToast, today, getCategoryColor, getCategoryIcon, debounce } from './utils.js';
+import { API, formatCurrency, formatDate, showToast, today, getCategoryColor, getCategoryIcon, debounce, getActiveCurrency } from './utils.js';
 
 let _categories = [];
 let _expenses   = [];
@@ -156,7 +156,7 @@ async function saveExpense(e) {
     date:         document.getElementById('expense-date').value,
     notes:        document.getElementById('expense-notes').value.trim(),
     is_recurring: document.getElementById('expense-recurring').checked,
-    currency:     'USD',
+    currency:     getActiveCurrency(),
   };
 
   if (!payload.description || !payload.amount || !payload.category || !payload.date) {

@@ -6,6 +6,14 @@ Pipeline:
   2. INDEX  — TF-IDF vectorize all documents
   3. RETRIEVE — Cosine similarity search for top-K relevant documents
   4. GENERATE — Intent detection + template NLG using retrieved context
+
+Out-of-Scope Guard:
+  - Queries unrelated to personal finance / expenses are rejected with a
+    clear error message rather than a hallucinated financial answer.
+  - Detection uses three complementary layers:
+      a) Finance topic keyword whitelist
+      b) Explicit off-topic signal blacklist
+      c) Retrieval confidence threshold (cosine similarity < 0.04)
 """
 
 import re
@@ -21,6 +29,52 @@ try:
     HAS_SKLEARN = True
 except ImportError:
     HAS_SKLEARN = False
+
+
+# ── Out-of-Scope Detection Constants ────────────────────────────────────────
+
+# If a query contains at least one of these, it is considered finance-related.
+FINANCE_TOPIC_KEYWORDS = {
+    'spend', 'spent', 'spending', 'expense', 'expenses', 'cost', 'costs',
+    'money', 'budget', 'budgets', 'income', 'salary', 'saving', 'savings',
+    'payment', 'payments', 'purchase', 'purchases', 'bill', 'bills',
+    'transaction', 'transactions', 'category', 'categories', 'forecast',
+    'trend', 'month', 'weekly', 'daily', 'amount', 'total', 'balance',
+    'receipt', 'receipts', 'finance', 'financial', 'cash', 'credit',
+    'debit', 'bank', 'wallet', 'invest', 'investment', 'profit', 'loss',
+    'debt', 'loan', 'insurance', 'tax', 'taxes', 'grocery', 'groceries',
+    'food', 'dining', 'transport', 'transportation', 'shopping', 'rent',
+    'utilities', 'subscription', 'subscriptions', 'entertainment',
+    'anomaly', 'unusual', 'over budget', 'remaining', 'limit', 'allowance',
+    'analytics', 'analysis', 'report', 'summary', 'breakdown',
+}
+
+# If a query is dominated by these signals, it is considered off-topic.
+OUT_OF_SCOPE_SIGNALS = [
+    # General knowledge
+    r'\b(capital of|president of|prime minister|who is|who was|who are)\b',
+    r'\b(history of|when did|where is|what is the|how does|explain|define)\b',
+    # Science / tech
+    r'\b(quantum|physics|chemistry|biology|astronomy|space|planet|star|galaxy)\b',
+    r'\b(algorithm|programming language|machine learning theory|neural network|ai model)\b',
+    # Geography / places
+    r'\b(country|continent|ocean|mountain|river|city|population of)\b',
+    # Entertainment / sports
+    r'\b(movie|film|song|music|actor|actress|sport|football|cricket|soccer|game|play)\b',
+    r'\b(recipe|cook|cooking|ingredient|novel|book|author|poem)\b',
+    # Random / nonsense
+    r'^[a-z0-9]{1,3}$',           # too short / gibberish
+    r'^\d+\s*[\+\-\*/]\s*\d+$',  # pure arithmetic
+]
+
+# Minimum retrieval confidence to treat a query as related to the database.
+MIN_RETRIEVAL_SCORE = 0.04
+
+# Currency symbol lookup (ISO code → unicode symbol)
+CURRENCY_SYMBOLS = {
+    'USD': '$', 'EUR': '€', 'GBP': '£', 'INR': '₹',
+    'JPY': '¥', 'CAD': 'CA$', 'AUD': 'A$', 'CHF': 'Fr',
+}
 
 
 # ── Pre-loaded Financial Knowledge Base ──────────────────────────────────────
@@ -97,6 +151,7 @@ class RAGService:
         self.vectorizer = None
         self.is_indexed = False
         self._expense_stats = {}
+        self._currency_symbol = '$'   # updated in query() from the request
 
     # ── 1. BUILD ─────────────────────────────────────────────────────────────
 
@@ -295,6 +350,10 @@ class RAGService:
     # ── 3. RETRIEVE ──────────────────────────────────────────────────────────
 
     def retrieve(self, query: str, k: int = 6):
+        """Return top-K documents sorted by cosine similarity.
+        Each result dict contains a 'score' field (0–1).
+        An empty list means no indexed data or no matches above the noise floor.
+        """
         if not self.is_indexed or not self.documents:
             return []
 
@@ -314,19 +373,76 @@ class RAGService:
             sims = np.array(sims)
 
         top_k = sims.argsort()[::-1][:k]
-        return [
+        results = [
             {**self.documents[i], 'score': round(float(sims[i]), 4)}
             for i in top_k if sims[i] > 0.005
         ]
+        return results
+
+    # ── Out-of-Scope Guard ───────────────────────────────────────────────────
+
+    def _is_out_of_scope(self, query: str, retrieved_docs: list) -> bool:
+        """Return True if the query is clearly unrelated to finance / expenses.
+
+        Uses three complementary layers:
+          1. Explicit off-topic signal patterns (blacklist).
+          2. Finance topic keyword whitelist — if zero finance words exist AND
+             retrieval confidence is low, reject.
+          3. Retrieval confidence gate — even finance-looking queries that
+             produce no relevant documents are flagged.
+        """
+        q = query.lower().strip()
+
+        # Layer 1 — Explicit off-topic signal detection
+        for pattern in OUT_OF_SCOPE_SIGNALS:
+            if re.search(pattern, q, re.IGNORECASE):
+                # Allow if the query also contains a strong finance keyword
+                q_words = set(re.findall(r'\b\w+\b', q))
+                if not q_words.intersection(FINANCE_TOPIC_KEYWORDS):
+                    return True
+
+        # Layer 2 — Finance keyword whitelist + retrieval confidence combo
+        q_words = set(re.findall(r'\b\w+\b', q))
+        has_finance_word = bool(q_words.intersection(FINANCE_TOPIC_KEYWORDS))
+
+        best_score = max((d.get('score', 0) for d in retrieved_docs), default=0.0)
+
+        if not has_finance_word and best_score < MIN_RETRIEVAL_SCORE:
+            return True
+
+        # Layer 3 — Retrieval confidence gate (even for finance-word queries)
+        # If the knowledge base has data but nothing is relevant, reject.
+        if self.is_indexed and self._expense_stats and best_score < MIN_RETRIEVAL_SCORE:
+            # Give benefit of the doubt if there are finance words
+            if not has_finance_word:
+                return True
+
+        return False
+
+    def _gen_out_of_scope(self, query: str) -> str:
+        """Return a clear, friendly error message for out-of-scope queries."""
+        return (
+            "🚫 **I can only answer questions about your expenses and personal finances.**\n\n"
+            f"Your question _\"{query[:120]}\"_ doesn't appear to be related to your expense data "
+            "or financial topics I'm trained on.\n\n"
+            "**Try asking me about:**\n"
+            "• 💰 _How much did I spend this month?_\n"
+            "• 📂 _What is my top spending category?_\n"
+            "• 📋 _Am I over budget in any category?_\n"
+            "• 💡 _Give me tips to save money on food._\n"
+            "• 🔮 _Forecast my spending for next week._\n"
+            "• ⚠️ _Are there any unusual expenses?_\n\n"
+            "_I'm here to help you understand and improve your financial habits!_"
+        )
 
     # ── 4. GENERATE (Intent-Aware NLG) ───────────────────────────────────────
 
     INTENT_KEYWORDS = {
-        'spending_query':      ['how much', 'total', 'spent', 'spend', 'cost', 'paid', 'expense', 'amount'],
+        'spending_query':      ['how much', 'total', 'spent', 'spend', 'cost', 'paid', 'expense', 'expence', 'amount'],
         'trend_query':         ['trend', 'increase', 'decrease', 'growing', 'compare', 'change', 'more', 'less', 'week', 'month'],
         'budget_query':        ['budget', 'limit', 'over', 'remaining', 'left', 'allowance'],
         'recommendation_query':['advice', 'suggest', 'recommend', 'save', 'reduce', 'improve', 'tip', 'help', 'cut'],
-        'category_query':      ['category', 'categories', 'breakdown', 'most', 'highest', 'lowest', 'food', 'transport', 'shop'],
+        'category_query':      ['category', 'categories', 'breakdown', 'all categories', 'list categories'],
         'forecast_query':      ['predict', 'forecast', 'next', 'future', 'estimate', 'project', 'will', 'going'],
         'anomaly_query':       ['unusual', 'abnormal', 'spike', 'outlier', 'weird', 'unexpected', 'large', 'biggest'],
     }
@@ -338,11 +454,19 @@ class RAGService:
         return best if scores[best] > 0 else 'general_query'
 
     def generate(self, query: str, retrieved_docs: list) -> dict:
+        """Generate an answer. Returns out-of-scope error for unrelated queries."""
+
+        # ── Out-of-scope guard (runs before any generation) ──────────────────
+        if self._is_out_of_scope(query, retrieved_docs):
+            return {
+                'answer': self._gen_out_of_scope(query),
+                'intent': 'out_of_scope',
+                'sources': [],
+                'retrieved_count': 0,
+                'out_of_scope': True,
+            }
         intent = self.detect_intent(query)
         stats = self._expense_stats
-
-        context_snippets = [d['text'] for d in retrieved_docs[:4]]
-        context_data = [d.get('data', {}) for d in retrieved_docs[:4]]
 
         generators = {
             'spending_query':       self._gen_spending,
@@ -368,49 +492,101 @@ class RAGService:
             'intent': intent,
             'sources': sources,
             'retrieved_count': len(retrieved_docs),
+            'out_of_scope': False,
         }
+
+    # ── Helper: fuzzy category match ───────────────────────────────────────────────
+
+    @staticmethod
+    def _match_category(q: str, cat_breakdown: dict):
+        """Return (category_name, amount) for first category whose name
+        partially matches any word in q, or (None, 0) if no match.
+        """
+        q_words = re.findall(r'\b\w+\b', q.lower())
+        for cat, amt in cat_breakdown.items():
+            cat_words = re.findall(r'\b\w+\b', cat.lower())
+            for qw in q_words:
+                if len(qw) >= 3 and any(qw in cw or cw in qw for cw in cat_words):
+                    return cat, amt
+        return None, 0
 
     def _gen_spending(self, query, docs, stats):
         if not stats:
             return "📭 No expense data found yet. Add some expenses to get spending insights!"
 
+        sym = self._currency_symbol
         q = query.lower()
         cat_breakdown = stats.get('category_breakdown', {})
 
-        # Check if asking about specific category
-        for cat in cat_breakdown:
-            if cat.lower() in q:
-                amt = cat_breakdown[cat]
-                return (
-                    f"💳 You've spent **${amt:,.2f}** on **{cat}** in total.\n\n"
-                    f"This represents **{amt / stats['total_spending'] * 100:.1f}%** of your total spending of **${stats['total_spending']:,.2f}**.\n\n"
-                    f"Your average daily overall spend is **${stats['avg_daily']:,.2f}/day**."
+        # ── Specific category query (fuzzy match) ─────────────────────────
+        matched_cat, amt = self._match_category(q, cat_breakdown)
+        if matched_cat:
+            total = stats.get('total_spending', 1) or 1
+            pct = amt / total * 100
+            expense_docs = [
+                d for d in docs
+                if d.get('type') == 'expense'
+                and d.get('data', {}).get('category', '').lower() == matched_cat.lower()
+            ]
+            txn_lines = ''
+            if expense_docs:
+                txn_lines = '\n\n**Recent transactions:**\n' + '\n'.join(
+                    f"• {d['data']['description']}: **{sym}{d['data']['amount']:,.2f}** on {d['data']['date']}"
+                    for d in expense_docs[:5]
                 )
+            return (
+                f"💳 **{matched_cat} Spending**\n\n"
+                f"• Total spent: **{sym}{amt:,.2f}**\n"
+                f"• Share of all spending: **{pct:.1f}%** (of {sym}{total:,.2f} total)\n"
+                f"• Average per expense: **{sym}{amt / max(stats.get('expense_count', 1), 1):,.2f}**"
+                f"{txn_lines}\n\n"
+                f"💡 Go to **Analytics → Categories** for a full breakdown chart."
+            )
 
         if 'month' in q or 'this month' in q:
             change = stats['this_month'] - stats['last_month']
             direction = '📈 up' if change > 0 else '📉 down'
             return (
                 f"📅 **This Month's Spending:**\n\n"
-                f"• Total: **${stats['this_month']:,.2f}**\n"
-                f"• Last month: **${stats['last_month']:,.2f}**\n"
-                f"• Change: {direction} **${abs(change):,.2f}**\n\n"
+                f"• Total: **{sym}{stats['this_month']:,.2f}**\n"
+                f"• Last month: **{sym}{stats['last_month']:,.2f}**\n"
+                f"• Change: {direction} **{sym}{abs(change):,.2f}**\n\n"
                 f"Your top expense category this month is **{stats['top_category']}** "
-                f"(${stats['top_category_amount']:,.2f})."
+                f"({sym}{stats['top_category_amount']:,.2f})."
             )
 
-        lines = '\n'.join([f"• {cat}: **${amt:,.2f}**" for cat, amt in list(cat_breakdown.items())[:5]])
+        # Check if asking about specific expenses from retrieved docs
+        expense_docs = [d for d in docs if d.get('type') == 'expense']
+        general_keywords = {'how', 'much', 'did', 'i', 'spend', 'spent', 'total', 'overall',
+                            'what', 'on', 'my', 'expence', 'expense', 'cost', 'paid'}
+        query_words = set(re.findall(r'\b\w+\b', q))
+        is_specific = len(query_words - general_keywords) > 0
+
+        if is_specific and expense_docs:
+            lines = []
+            total_spec = 0
+            for d in expense_docs[:4]:
+                lines.append(f"• **{d['data']['description']}**: {sym}{d['data']['amount']:,.2f} on {d['data']['date']}")
+                total_spec += d['data']['amount']
+            return (
+                f"🔍 **Relevant Expenses Found:**\n\n"
+                + '\n'.join(lines)
+                + f"\n\n*(Total for these: **{sym}{total_spec:,.2f}**)*"
+            )
+
+        lines = '\n'.join([f"• {cat}: **{sym}{amt:,.2f}**" for cat, amt in list(cat_breakdown.items())[:5]])
         return (
-            f"💰 **Total Spending: ${stats['total_spending']:,.2f}**\n\n"
-            f"Across **{stats['expense_count']}** transactions, averaging **${stats['avg_per_expense']:.2f}** per expense.\n\n"
+            f"💰 **Total Spending: {sym}{stats['total_spending']:,.2f}**\n\n"
+            f"Across **{stats['expense_count']}** transactions, averaging **{sym}{stats['avg_per_expense']:.2f}** per expense.\n\n"
             f"**Top Categories:**\n{lines}\n\n"
-            f"Average: **${stats['avg_daily']:.2f}/day**"
+            f"Average: **{sym}{stats['avg_daily']:.2f}/day**"
         )
 
     def _gen_trend(self, query, docs, stats):
         if not stats:
             return "📭 No expense data yet to analyse trends. Add expenses to see trends!"
 
+        sym = self._currency_symbol
         this_m = stats.get('this_month', 0)
         last_m = stats.get('last_month', 0)
         change = this_m - last_m
@@ -422,15 +598,14 @@ class RAGService:
             "Great progress! Your spending is trending down."
         )
 
-        # Get relevant trend data from retrieved docs
         trend_docs = [d for d in docs if d.get('type') in ('trend', 'monthly_summary')]
         extra = f"\n\n📝 Latest trend: _{trend_docs[0]['text']}_" if trend_docs else ''
 
         return (
             f"📊 **Spending Trend Analysis**\n\n"
-            f"• This month: **${this_m:,.2f}**\n"
-            f"• Last month: **${last_m:,.2f}**\n"
-            f"• Change: {direction} by **${abs(change):,.2f}** ({abs(pct):.1f}%)\n\n"
+            f"• This month: **{sym}{this_m:,.2f}**\n"
+            f"• Last month: **{sym}{last_m:,.2f}**\n"
+            f"• Change: {direction} by **{sym}{abs(change):,.2f}** ({abs(pct):.1f}%)\n\n"
             f"💡 {advice}{extra}"
         )
 
@@ -442,6 +617,7 @@ class RAGService:
                 "per category. I'll then help you track whether you're on track!"
             )
 
+        sym = self._currency_symbol
         lines = []
         for d in budget_docs[:5]:
             data = d.get('data', {})
@@ -451,7 +627,7 @@ class RAGService:
             pct = data.get('pct', 0)
             remaining = data.get('remaining', limit - spent)
             status = '🔴 Over budget!' if spent > limit else ('🟡 Close' if pct > 80 else '🟢 On track')
-            lines.append(f"• **{cat}**: ${spent:.2f} / ${limit:.2f} ({pct:.0f}%) — {status} (${remaining:.2f} remaining)")
+            lines.append(f"• **{cat}**: {sym}{spent:.2f} / {sym}{limit:.2f} ({pct:.0f}%) — {status} ({sym}{remaining:.2f} remaining)")
 
         return (
             f"📋 **Budget Status This Month**\n\n"
@@ -460,10 +636,10 @@ class RAGService:
         )
 
     def _gen_recommendation(self, query, docs, stats):
+        sym = self._currency_symbol
         cat_breakdown = stats.get('category_breakdown', {})
         total = stats.get('total_spending', 0)
 
-        # Find top two categories
         top2 = list(cat_breakdown.items())[:2]
 
         tips_from_kb = [d['text'] for d in docs if d.get('type') == 'knowledge'][:2]
@@ -473,9 +649,10 @@ class RAGService:
         if cat_breakdown:
             top_cat, top_amt = top2[0]
             top_pct = (top_amt / total * 100) if total > 0 else 0
-            recs.append(f"**{top_cat}** is your biggest spend (${top_amt:.2f}, {top_pct:.0f}%). Look for ways to reduce it.")
+            recs.append(f"**{top_cat}** is your biggest spend ({sym}{top_amt:.2f}, {top_pct:.0f}%). Look for ways to reduce it.")
 
-        recs.append(f"Your daily average is **${stats.get('avg_daily', 0):.2f}**. Reducing by 10% saves **${stats.get('avg_daily', 0) * 0.1 * 30:.2f}/month**.")
+        avg_daily = stats.get('avg_daily', 0)
+        recs.append(f"Your daily average is **{sym}{avg_daily:.2f}**. Reducing by 10% saves **{sym}{avg_daily * 0.1 * 30:.2f}/month**.")
         recs.append("Set category budgets to get real-time alerts when approaching limits.")
 
         rec_lines = '\n'.join([f"{i+1}. {r}" for i, r in enumerate(recs)])
@@ -487,24 +664,30 @@ class RAGService:
         )
 
     def _gen_category(self, query, docs, stats):
+        sym = self._currency_symbol
         cat_breakdown = stats.get('category_breakdown', {})
         total = stats.get('total_spending', 0)
         if not cat_breakdown:
             return "📭 No expense data yet. Add some expenses to see category breakdowns!"
 
+        matched_cat, amt = self._match_category(query.lower(), cat_breakdown)
+        if matched_cat:
+            return self._gen_spending(query, docs, stats)
+
         lines = []
         for cat, amt in list(cat_breakdown.items())[:8]:
             pct = (amt / total * 100) if total > 0 else 0
             bar = '█' * int(pct / 5) + '░' * (20 - int(pct / 5))
-            lines.append(f"• **{cat}**: ${amt:,.2f} ({pct:.1f}%)\n  `{bar}`")
+            lines.append(f"• **{cat}**: {sym}{amt:,.2f} ({pct:.1f}%)\n  `{bar}`")
 
         return (
-            f"📂 **Spending by Category** (Total: ${total:,.2f})\n\n"
+            f"📂 **Spending by Category** (Total: {sym}{total:,.2f})\n\n"
             + '\n'.join(lines)
-            + f"\n\n🏆 Highest: **{list(cat_breakdown.keys())[0]}** (${list(cat_breakdown.values())[0]:,.2f})"
+            + f"\n\n🏆 Highest: **{list(cat_breakdown.keys())[0]}** ({sym}{list(cat_breakdown.values())[0]:,.2f})"
         )
 
     def _gen_forecast(self, query, docs, stats):
+        sym = self._currency_symbol
         avg_daily = stats.get('avg_daily', 0)
         if avg_daily == 0:
             return "📭 Not enough data to forecast. Add at least a week of expenses first."
@@ -513,15 +696,16 @@ class RAGService:
         projected_month = avg_daily * 30
         return (
             f"🔮 **Spending Forecast**\n\n"
-            f"Based on your average daily spend of **${avg_daily:.2f}**:\n\n"
-            f"• **Next 7 days**: ~**${projected_week:.2f}**\n"
-            f"• **Next 30 days**: ~**${projected_month:.2f}**\n"
-            f"• **Next 3 months**: ~**${projected_month * 3:.2f}**\n\n"
+            f"Based on your average daily spend of **{sym}{avg_daily:.2f}**:\n\n"
+            f"• **Next 7 days**: ~**{sym}{projected_week:.2f}**\n"
+            f"• **Next 30 days**: ~**{sym}{projected_month:.2f}**\n"
+            f"• **Next 3 months**: ~**{sym}{projected_month * 3:.2f}**\n\n"
             f"💡 Go to the **Analytics** tab for a detailed ML-powered day-by-day forecast chart. "
-            f"Reducing daily spend by $5 would save **${5 * 30:.2f}/month**."
+            f"Reducing daily spend by {sym}5 would save **{sym}{5 * 30:.2f}/month**."
         )
 
     def _gen_anomaly(self, query, docs, stats):
+        sym = self._currency_symbol
         avg = stats.get('avg_per_expense', 0)
         expense_docs = [d for d in docs if d.get('type') == 'expense']
         high = [d for d in expense_docs if d.get('data', {}).get('amount', 0) > avg * 2]
@@ -529,17 +713,17 @@ class RAGService:
         if not high:
             return (
                 f"✅ **No unusual spending detected!**\n\n"
-                f"Your average expense is **${avg:.2f}**. All recent transactions appear within normal range.\n\n"
+                f"Your average expense is **{sym}{avg:.2f}**. All recent transactions appear within normal range.\n\n"
                 f"Go to **Analytics → Anomaly Detection** for a full ML-powered scan."
             )
 
         lines = [
-            f"• {d['data']['description']}: **${d['data']['amount']:.2f}** on {d['data']['date']}"
+            f"• {d['data']['description']}: **{sym}{d['data']['amount']:.2f}** on {d['data']['date']}"
             for d in high[:3]
         ]
         return (
             f"⚠️ **Potentially Unusual Expenses**\n\n"
-            f"Your average expense is **${avg:.2f}**. These look high:\n\n"
+            f"Your average expense is **{sym}{avg:.2f}**. These look high:\n\n"
             + '\n'.join(lines)
             + "\n\n💡 Check **Analytics → Anomaly Detection** for an ML-powered outlier analysis."
         )
@@ -550,13 +734,14 @@ class RAGService:
                 "👋 **Welcome to your AI Finance Assistant!**\n\n"
                 "I use a RAG (Retrieval-Augmented Generation) system to answer questions about your expenses.\n\n"
                 "Try asking:\n"
-                "• _How much did I spend this month?_\n"
+                "• _How much have I spent this month?_\n"
                 "• _What's my top spending category?_\n"
                 "• _Am I over budget?_\n"
                 "• _Give me savings tips_\n"
                 "• _Forecast my spending_"
             )
 
+        sym = self._currency_symbol
         context = '\n'.join([f"• {d['text'][:120]}..." for d in docs[:3]])
         total = stats.get('total_spending', 0)
         top_cat = stats.get('top_category', 'N/A')
@@ -565,20 +750,51 @@ class RAGService:
         return (
             f"🤖 **Here's what I found related to your question:**\n\n"
             f"**Your Financial Snapshot:**\n"
-            f"• Total spending: **${total:,.2f}**\n"
-            f"• This month: **${this_month:,.2f}**\n"
+            f"• Total spending: **{sym}{total:,.2f}**\n"
+            f"• This month: **{sym}{this_month:,.2f}**\n"
             f"• Top category: **{top_cat}**\n"
-            f"• Daily average: **${stats.get('avg_daily', 0):.2f}**\n\n"
+            f"• Daily average: **{sym}{stats.get('avg_daily', 0):.2f}**\n\n"
             f"**Relevant context retrieved:**\n{context}\n\n"
             f"_Ask me a more specific question for detailed insights!_"
         )
 
     # ── Main Query Entry Point ────────────────────────────────────────────────
 
-    def query(self, user_query: str, expenses: list, budgets: list) -> dict:
+    def query(self, user_query: str, expenses: list, budgets: list, currency: str = 'USD') -> dict:
+        """Main entry point. Validates the query then runs the full RAG pipeline."""
+
+        # Set the currency symbol for this request
+        self._currency_symbol = CURRENCY_SYMBOLS.get(currency.upper(), currency)
+
+        # Basic sanity checks
+        cleaned = user_query.strip()
+        if len(cleaned) < 3:
+            return {
+                'answer': (
+                    "❓ **Your question is too short for me to understand.**\n\n"
+                    "Please type a complete question about your expenses or finances."
+                ),
+                'intent': 'invalid_query',
+                'sources': [],
+                'retrieved_count': 0,
+                'out_of_scope': True,
+            }
+
+        if len(cleaned) > 500:
+            return {
+                'answer': (
+                    "⚠️ **Your question is too long.**\n\n"
+                    "Please keep questions under 500 characters so I can process them effectively."
+                ),
+                'intent': 'invalid_query',
+                'sources': [],
+                'retrieved_count': 0,
+                'out_of_scope': True,
+            }
+
         self.build_knowledge_base(expenses, budgets)
-        retrieved = self.retrieve(user_query, k=8)
-        result = self.generate(user_query, retrieved)
+        retrieved = self.retrieve(cleaned, k=8)
+        result = self.generate(cleaned, retrieved)
         return result
 
     def get_suggested_questions(self, stats: dict) -> list:

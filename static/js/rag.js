@@ -1,5 +1,5 @@
 // ── RAG Chat Interface ─────────────────────────────────────────────────────
-import { API, showToast, renderMarkdown } from './utils.js';
+import { API, showToast, renderMarkdown, getActiveCurrency } from './utils.js';
 
 export function initRAG() {
   loadSuggestions();
@@ -69,9 +69,16 @@ async function sendQuery(query) {
   const typingId = appendTypingIndicator();
 
   try {
-    const data = await API.post('/api/rag/query', { query });
+    const data = await API.post('/api/rag/query', { query, currency: getActiveCurrency() });
     removeTypingIndicator(typingId);
 
+    // ── Out-of-scope: show a clear error bubble, no source metadata ──────
+    if (data.out_of_scope) {
+      appendBotMessage(data.answer, /* isError= */ true);
+      return;
+    }
+
+    // ── Normal answer: show sources + intent metadata ─────────────────────
     const sourceHtml = data.sources && data.sources.length
       ? `<div style="margin-top:12px;display:flex;flex-wrap:wrap;gap:6px;">
           ${data.sources.map(s =>
@@ -91,7 +98,7 @@ async function sendQuery(query) {
     appendBotMessage(data.answer + sourceHtml);
   } catch (err) {
     removeTypingIndicator(typingId);
-    appendBotMessage('❌ Sorry, I encountered an error. Please try again.');
+    appendBotMessage('❌ Sorry, I encountered an error. Please try again.', /* isError= */ true);
     showToast('RAG query failed: ' + err.message, 'error');
   }
 }
@@ -111,14 +118,20 @@ function appendUserMessage(text) {
   scrollToBottom();
 }
 
-function appendBotMessage(text) {
+function appendBotMessage(text, isError = false) {
   const messages = document.getElementById('chat-messages');
   if (!messages) return;
   const div = document.createElement('div');
   div.className = 'message bot';
+
+  const errorStyle = isError
+    ? `style="border-left: 3px solid var(--danger, #ef4444);
+              background: rgba(239,68,68,0.06);"`
+    : '';
+
   div.innerHTML = `
-    <div class="msg-avatar">🤖</div>
-    <div class="msg-bubble">${renderMarkdown(text)}</div>
+    <div class="msg-avatar">${isError ? '⚠️' : '🤖'}</div>
+    <div class="msg-bubble" ${errorStyle}>${renderMarkdown(text)}</div>
   `;
   messages.appendChild(div);
   scrollToBottom();
