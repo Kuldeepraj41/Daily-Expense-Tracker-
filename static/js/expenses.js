@@ -53,8 +53,9 @@ export async function renderExpensesTable(filters = {}) {
 
   try {
     const params = new URLSearchParams();
-    if (filters.category)   params.set('category', filters.category);
-    if (filters.start_date) params.set('start_date', filters.start_date);
+    if (filters.category)    params.set('category', filters.category);
+    if (filters.subcategory) params.set('subcategory', filters.subcategory);
+    if (filters.start_date)  params.set('start_date', filters.start_date);
     if (filters.end_date)   params.set('end_date', filters.end_date);
     if (filters.search)     params.set('search', filters.search);
     if (filters.sort_by)    params.set('sort_by', filters.sort_by);
@@ -87,6 +88,7 @@ export async function renderExpensesTable(filters = {}) {
           <span class="category-badge" style="background:${color}22;color:${color};border:1px solid ${color}44;">
             ${icon} ${e.category}
           </span>
+          ${e.subcategory ? `<div style="font-size:10.5px;color:var(--text-muted);margin-top:4px;padding-left:4px;">↳ ${e.subcategory}</div>` : ''}
         </td>
         <td><span class="amount-text">${formatCurrency(e.amount)}</span></td>
         <td>${e.is_recurring ? '<span style="color:var(--accent);font-size:12px;">🔄 Recurring</span>' : '<span style="color:var(--text-muted);font-size:12px;">One-time</span>'}</td>
@@ -119,6 +121,11 @@ export function openAddModal() {
   document.getElementById('expense-form').reset();
   document.getElementById('expense-date').value = today();
   document.getElementById('ml-suggestion').style.display = 'none';
+  
+  // Update labels based on mode
+  const isAccMode = localStorage.getItem('accounting_mode') === 'true';
+  window.toggleAccountingMode && window.toggleAccountingMode(isAccMode);
+  
   openModal('expense-modal');
 }
 
@@ -130,10 +137,18 @@ function openEditModal(id) {
   document.getElementById('expense-description').value = expense.description;
   document.getElementById('expense-amount').value = expense.amount;
   document.getElementById('expense-category').value = expense.category;
+  document.getElementById('expense-subcategory').value = expense.subcategory || '';
+  document.getElementById('expense-source').value = expense.account_source || '';
+  document.getElementById('expense-destination').value = expense.account_destination || '';
   document.getElementById('expense-date').value = expense.date;
   document.getElementById('expense-notes').value = expense.notes || '';
   document.getElementById('expense-recurring').checked = expense.is_recurring;
   document.getElementById('ml-suggestion').style.display = 'none';
+  
+  // Update labels based on mode
+  const isAccMode = localStorage.getItem('accounting_mode') === 'true';
+  window.toggleAccountingMode && window.toggleAccountingMode(isAccMode);
+  
   openModal('expense-modal');
 }
 
@@ -153,6 +168,9 @@ async function saveExpense(e) {
     description:  document.getElementById('expense-description').value.trim(),
     amount:       parseFloat(document.getElementById('expense-amount').value),
     category:     document.getElementById('expense-category').value,
+    subcategory:  document.getElementById('expense-subcategory').value.trim(),
+    account_source: document.getElementById('expense-source').value.trim(),
+    account_destination: document.getElementById('expense-destination').value.trim(),
     date:         document.getElementById('expense-date').value,
     notes:        document.getElementById('expense-notes').value.trim(),
     is_recurring: document.getElementById('expense-recurring').checked,
@@ -252,6 +270,7 @@ function bindExpenseEvents() {
   const doFilter = debounce(() => {
     renderExpensesTable({
       category:   document.getElementById('filter-category')?.value,
+      subcategory: document.getElementById('filter-subcategory')?.value,
       start_date: document.getElementById('filter-start')?.value,
       end_date:   document.getElementById('filter-end')?.value,
       search:     document.getElementById('search-input')?.value,
@@ -260,10 +279,11 @@ function bindExpenseEvents() {
 
   document.getElementById('search-input')?.addEventListener('input', doFilter);
   document.getElementById('filter-category')?.addEventListener('change', doFilter);
+  document.getElementById('filter-subcategory')?.addEventListener('input', doFilter);
   document.getElementById('filter-start')?.addEventListener('change', doFilter);
   document.getElementById('filter-end')?.addEventListener('change', doFilter);
   document.getElementById('clear-filters-btn')?.addEventListener('click', () => {
-    ['filter-category','filter-start','filter-end','search-input'].forEach(id => {
+    ['filter-category','filter-subcategory','filter-start','filter-end','search-input'].forEach(id => {
       const el = document.getElementById(id);
       if (el) el.value = '';
     });

@@ -26,6 +26,9 @@ class Expense(db.Model):
     amount = db.Column(db.Float, nullable=False)
     description = db.Column(db.String(500), nullable=False)
     category = db.Column(db.String(100), nullable=False)
+    subcategory = db.Column(db.String(100), nullable=True)
+    account_source = db.Column(db.String(100), nullable=True)
+    account_destination = db.Column(db.String(100), nullable=True)
     date = db.Column(db.Date, nullable=False, default=date.today)
     notes = db.Column(db.Text, default='')
     is_recurring = db.Column(db.Boolean, default=False)
@@ -39,6 +42,9 @@ class Expense(db.Model):
             'amount': self.amount,
             'description': self.description,
             'category': self.category,
+            'subcategory': self.subcategory or '',
+            'account_source': self.account_source or '',
+            'account_destination': self.account_destination or '',
             'date': self.date.isoformat(),
             'notes': self.notes or '',
             'is_recurring': self.is_recurring,

@@ -187,6 +187,7 @@
             <select class="form-control" id="filter-category" style="width:180px;">
               <option value="">All Categories</option>
             </select>
+            <input type="text" class="form-control" id="filter-subcategory" placeholder="Sub-category…" style="width:150px;">
             <input type="date" class="form-control" id="filter-start" style="width:160px;">
             <input type="date" class="form-control" id="filter-end" style="width:160px;">
             <button class="btn btn-secondary btn-sm" id="clear-filters-btn">Clear</button>
@@ -438,6 +439,20 @@
             </button>
           </div>
 
+          <div class="card">
+            <div class="card-header"><span class="card-title">⚖️ Accounting Mode</span></div>
+            <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;">
+              <div>
+                <div style="font-weight:600;font-size:14px;" id="acc-mode-title">Casual Mode</div>
+                <div style="font-size:11.5px;color:var(--text-muted);" id="acc-mode-desc">Use friendly names (Category, Source)</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="accounting-mode-toggle">
+                <span class="slider round"></span>
+              </label>
+            </div>
+          </div>
+
           <!-- CSV Upload card -->
           <div class="card" style="grid-column:1 / -1;">
             <div class="card-header">
@@ -575,6 +590,22 @@
         <select class="form-control category-select" id="expense-category" required>
           <option value="">Select category…</option>
         </select>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" id="label-subcategory">Sub-category / Tag</label>
+        <input type="text" class="form-control" id="expense-subcategory" placeholder="Optional sub-category…">
+      </div>
+
+      <div class="form-row" style="margin-top:14px;">
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label" id="label-source">Payment Source</label>
+          <input type="text" class="form-control" id="expense-source" placeholder="e.g. Cash, Bank">
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label" id="label-destination">Recipient / Destination</label>
+          <input type="text" class="form-control" id="expense-destination" placeholder="e.g. Starbucks">
+        </div>
       </div>
 
       <div class="form-group">

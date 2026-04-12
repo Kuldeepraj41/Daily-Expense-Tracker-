@@ -263,6 +263,56 @@ function loadSettings() {
 
   // Update the budget form label to reflect the active currency symbol
   _updateBudgetLabel();
+  
+  // Update accounting mode toggle
+  const accToggle = document.getElementById('accounting-mode-toggle');
+  if (accToggle) {
+    const isAccMode = localStorage.getItem('accounting_mode') === 'true';
+    accToggle.checked = isAccMode;
+    toggleAccountingMode(isAccMode);
+  }
+}
+
+// ── Accounting Mode Helper ───────────────────────────────────────────
+
+export function toggleAccountingMode(isAccMode) {
+  localStorage.setItem('accounting_mode', isAccMode);
+  
+  const title = document.getElementById('acc-mode-title');
+  const desc  = document.getElementById('acc-mode-desc');
+  
+  if (isAccMode) {
+    if (title) title.textContent = 'Accounting Mode';
+    if (desc)  desc.textContent  = 'Use formal terms (Nominal, Real, Personal)';
+  } else {
+    if (title) title.textContent = 'Casual Mode';
+    if (desc)  desc.textContent  = 'Use friendly names (Category, Source)';
+  }
+  
+  // Dispatch event for other components to update
+  window.dispatchEvent(new CustomEvent('accounting-mode-changed', { detail: { isAccMode } }));
+  
+  // Update static labels in the modal if it's open or about to be
+  updateModalLabels(isAccMode);
+}
+
+function updateModalLabels(isAccMode) {
+  const lblCat         = document.querySelector('#expense-category').closest('.form-group').querySelector('label');
+  const lblSub         = document.getElementById('label-subcategory');
+  const lblSource      = document.getElementById('label-source');
+  const lblDestination = document.getElementById('label-destination');
+  
+  if (isAccMode) {
+    if (lblCat) lblCat.textContent = 'Nominal Account *';
+    if (lblSub) lblSub.textContent = 'Sub-Nominal Account';
+    if (lblSource) lblSource.textContent = 'Real Account (Debit)';
+    if (lblDestination) lblDestination.textContent = 'Personal Account (Credit)';
+  } else {
+    if (lblCat) lblCat.textContent = 'Category *';
+    if (lblSub) lblSub.textContent = 'Sub-category / Tag';
+    if (lblSource) lblSource.textContent = 'Payment Source';
+    if (lblDestination) lblDestination.textContent = 'Recipient / Destination';
+  }
 }
 
 // ── Clear Data Modal ────────────────────────────────────────────────────────
@@ -484,6 +534,11 @@ async function init() {
 
   // CSV upload
   initCSVUpload();
+
+  // Accounting Mode toggle
+  document.getElementById('accounting-mode-toggle')?.addEventListener('change', (e) => {
+    toggleAccountingMode(e.target.checked);
+  });
 
   // ── Currency select (Settings page) ────────────────────────────────────
   const currSel = document.getElementById('currency-select');

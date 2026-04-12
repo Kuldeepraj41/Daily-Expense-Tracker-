@@ -11,12 +11,13 @@ expenses_bp = Blueprint('expenses', __name__)
 @expenses_bp.route('/', methods=['GET'])
 def list_expenses():
     category = request.args.get('category')
+    subcategory = request.args.get('subcategory')
     start_date = request.args.get('start_date')
     end_date = request.args.get('end_date')
     search = request.args.get('search')
     sort_by = request.args.get('sort_by', 'date')
     order = request.args.get('order', 'desc')
-    return jsonify(ExpenseService.get_all(category, start_date, end_date, search, sort_by, order))
+    return jsonify(ExpenseService.get_all(category, subcategory, start_date, end_date, search, sort_by, order))
 
 
 @expenses_bp.route('/<int:expense_id>', methods=['GET'])
