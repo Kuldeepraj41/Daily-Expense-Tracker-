@@ -99,6 +99,29 @@ Daily Expence tracker/
 - **Chart.js** — visualisations (CDN)
 - **Vanilla CSS** — dark glassmorphism UI
 
-##output
+## Output
+
+Login view
+<img width="1093" height="635" alt="loginpage" src="https://github.com/user-attachments/assets/67df5e82-54c1-47e5-a361-db5fba842bbf" />
+
+Dashboard view
+<img width="1364" height="627" alt="dashboardpage" src="https://github.com/user-attachments/assets/7bf0de04-b641-4f0b-b746-d643f1e66e06" />
+<img width="1119" height="580" alt="dashboard-page" src="https://github.com/user-attachments/assets/4e617d38-8ebb-480a-aa51-d41a6230226f" />
+
+Expense view
+<img width="1365" height="569" alt="Expensepage" src="https://github.com/user-attachments/assets/c50e031f-b116-4c9f-b474-43f05f36bcdd" />
+
+Analytics view
+<img width="1366" height="643" alt="analytics page" src="https://github.com/user-attachments/assets/686c5ce1-d3af-47ed-9275-237e9e03d4be" />
+
+Ai assisstance using R.A.G system
+<img width="1362" height="587" alt="ai assistant page" src="https://github.com/user-attachments/assets/8a54f4e1-d372-4d89-90c2-9cfbdb8f2ee4" />
+
+Settings
+<img width="533" height="516" alt="setting page" src="https://github.com/user-attachments/assets/d7fb6d3a-99ca-4a17-b947-15b72286fa82" />
+
+
+
+
 
 
