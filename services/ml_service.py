@@ -20,9 +20,9 @@ class MLService:
     # ── Auto-Categorisation ──────────────────────────────────────────────────
 
     @staticmethod
-    def suggest_category(description: str):
+    def suggest_category(user_id, description: str):
         """Train a TF-IDF + Naive Bayes classifier on existing expenses and predict category."""
-        expenses = Expense.query.all()
+        expenses = Expense.query.filter_by(user_id=user_id).all()
         if not HAS_SKLEARN or len(expenses) < 5:
             return MLService._rule_based_category(description)
 
@@ -31,7 +31,12 @@ class MLService:
 
         unique_labels = list(set(labels))
         if len(unique_labels) < 2:
-            return {'category': labels[0], 'confidence': 0.95, 'method': 'single_class'}
+            return {
+                'top_category': labels[0],
+                'confidence': 0.95,
+                'suggestions': [{'category': labels[0], 'confidence': 0.95}],
+                'method': 'single_class'
+            }
 
         pipeline = Pipeline([
             ('tfidf', TfidfVectorizer(analyzer='char_wb', ngram_range=(2, 4), max_features=3000)),
@@ -86,9 +91,9 @@ class MLService:
     # ── Spending Forecast ────────────────────────────────────────────────────
 
     @staticmethod
-    def forecast_spending(days_ahead=30):
+    def forecast_spending(user_id, days_ahead=30):
         """Linear regression on past daily totals → predict next N days."""
-        expenses = Expense.query.all()
+        expenses = Expense.query.filter_by(user_id=user_id).all()
         if not expenses:
             return {'forecast': [], 'method': 'no_data'}
 
@@ -105,7 +110,6 @@ class MLService:
             forecast = [{'date': str(today + timedelta(days=i)), 'predicted': round(avg, 2)} for i in range(1, days_ahead + 1)]
             return {'forecast': forecast, 'method': 'average', 'avg_daily': round(avg, 2)}
 
-        # Build a simple time-index regression
         min_date = daily['date'].min()
         daily['day_num'] = (daily['date'] - min_date).dt.days
 
@@ -115,7 +119,6 @@ class MLService:
         if HAS_SKLEARN and len(daily) >= 5:
             model = LinearRegression()
             model.fit(X, y)
-            max_day = int(daily['day_num'].max())
             today_num = int((pd.Timestamp.today() - min_date).days)
             forecast = []
             for i in range(1, days_ahead + 1):
@@ -135,9 +138,9 @@ class MLService:
     # ── Anomaly Detection ────────────────────────────────────────────────────
 
     @staticmethod
-    def detect_anomalies():
+    def detect_anomalies(user_id):
         """IsolationForest on expense amounts — flags statistical outliers."""
-        expenses = Expense.query.order_by(Expense.date.desc()).limit(200).all()
+        expenses = Expense.query.filter_by(user_id=user_id).order_by(Expense.date.desc()).limit(200).all()
         if len(expenses) < 10:
             return {'anomalies': [], 'method': 'insufficient_data', 'threshold': None}
 
@@ -165,14 +168,14 @@ class MLService:
     # ── Budget Burn Rate ─────────────────────────────────────────────────────
 
     @staticmethod
-    def budget_burn_rate():
+    def budget_burn_rate(user_id):
         """Estimate budget exhaustion based on current spending velocity."""
         from database.models import Budget as BudgetModel
-        budgets = BudgetModel.query.all()
+        budgets = BudgetModel.query.filter_by(user_id=user_id).all()
         if not budgets:
             return []
 
-        expenses = Expense.query.all()
+        expenses = Expense.query.filter_by(user_id=user_id).all()
         if not expenses:
             return []
 
@@ -180,7 +183,7 @@ class MLService:
         df['date'] = pd.to_datetime(df['date'])
         df['amount'] = pd.to_numeric(df['amount'])
 
-        today = pd.Timestamp.today()
+        today = pd.Timestamp.today().normalize()
         month_start = today.replace(day=1)
         days_elapsed = max((today - month_start).days + 1, 1)
         days_in_month = 30
@@ -190,7 +193,7 @@ class MLService:
             cat_df = df[(df['category'] == b.category) & (df['date'] >= month_start)]
             spent = float(cat_df['amount'].sum()) if not cat_df.empty else 0.0
             daily_rate = spent / days_elapsed
-            days_to_exhaust = (b.limit_amount / daily_rate) if daily_rate > 0 else float('inf')
+            days_to_exhaust = (b.limit_amount / daily_rate) if daily_rate > 0 else None
             projected_month_total = daily_rate * days_in_month
 
             results.append({
@@ -209,9 +212,9 @@ class MLService:
     # ── Spending Insights ────────────────────────────────────────────────────
 
     @staticmethod
-    def generate_insights():
+    def generate_insights(user_id):
         """Rule-based insights derived from spending patterns."""
-        expenses = Expense.query.all()
+        expenses = Expense.query.filter_by(user_id=user_id).all()
         if not expenses:
             return []
 
@@ -220,7 +223,7 @@ class MLService:
         df['amount'] = pd.to_numeric(df['amount'])
 
         insights = []
-        today = pd.Timestamp.today()
+        today = pd.Timestamp.today().normalize()
 
         # Top spending category
         if len(df) > 0:
@@ -235,9 +238,10 @@ class MLService:
             })
 
         # Month-over-month comparison
-        this_month_df = df[df['date'] >= today.replace(day=1)]
-        last_month_start = (today.replace(day=1) - pd.DateOffset(months=1))
-        last_month_end = today.replace(day=1) - pd.Timedelta(days=1)
+        this_month_start = today.replace(day=1)
+        this_month_df = df[df['date'] >= this_month_start]
+        last_month_start = (this_month_start - pd.DateOffset(months=1))
+        last_month_end = this_month_start - pd.Timedelta(days=1)
         last_month_df = df[(df['date'] >= last_month_start) & (df['date'] <= last_month_end)]
 
         if not last_month_df.empty and not this_month_df.empty:
@@ -255,7 +259,7 @@ class MLService:
             })
 
         # High single expense
-        if len(df) > 5:
+        if not df.empty and len(df) > 5:
             mean_a = df['amount'].mean()
             std_a = df['amount'].std()
             high_threshold = mean_a + 2 * std_a
@@ -270,7 +274,7 @@ class MLService:
                 })
 
         # Daily average
-        if len(df) > 0:
+        if not df.empty:
             date_range = max((df['date'].max() - df['date'].min()).days + 1, 1)
             avg_daily = df['amount'].sum() / date_range
             insights.append({

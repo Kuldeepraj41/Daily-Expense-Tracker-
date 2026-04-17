@@ -1,4 +1,5 @@
 from flask import Blueprint, request, jsonify
+from flask_login import login_required, current_user
 from services.expense_service import ExpenseService
 from database.db import seed_sample_expenses, db
 import io
@@ -9,6 +10,7 @@ expenses_bp = Blueprint('expenses', __name__)
 
 
 @expenses_bp.route('/', methods=['GET'])
+@login_required
 def list_expenses():
     category = request.args.get('category')
     subcategory = request.args.get('subcategory')
@@ -17,39 +19,45 @@ def list_expenses():
     search = request.args.get('search')
     sort_by = request.args.get('sort_by', 'date')
     order = request.args.get('order', 'desc')
-    return jsonify(ExpenseService.get_all(category, subcategory, start_date, end_date, search, sort_by, order))
+    return jsonify(ExpenseService.get_all(current_user.id, category, subcategory, start_date, end_date, search, sort_by, order))
 
 
 @expenses_bp.route('/<int:expense_id>', methods=['GET'])
+@login_required
 def get_expense(expense_id):
-    return jsonify(ExpenseService.get_by_id(expense_id))
+    return jsonify(ExpenseService.get_by_id(current_user.id, expense_id))
 
 
 @expenses_bp.route('/', methods=['POST'])
+@login_required
 def create_expense():
     data = request.get_json()
     if not data or not all(k in data for k in ('amount', 'description', 'category', 'date')):
         return jsonify({'error': 'Missing required fields: amount, description, category, date'}), 400
-    return jsonify(ExpenseService.create(data)), 201
+    return jsonify(ExpenseService.create(current_user.id, data)), 201
 
 
 @expenses_bp.route('/<int:expense_id>', methods=['PUT'])
+@login_required
 def update_expense(expense_id):
     data = request.get_json()
-    return jsonify(ExpenseService.update(expense_id, data))
+    return jsonify(ExpenseService.update(current_user.id, expense_id, data))
 
 
 @expenses_bp.route('/<int:expense_id>', methods=['DELETE'])
+@login_required
 def delete_expense(expense_id):
-    return jsonify(ExpenseService.delete(expense_id))
+    return jsonify(ExpenseService.delete(current_user.id, expense_id))
 
 
 @expenses_bp.route('/categories', methods=['GET'])
+@login_required
 def list_categories():
     return jsonify(ExpenseService.get_categories())
 
 
 @expenses_bp.route('/categories', methods=['POST'])
+@login_required
 def create_category():
     data = request.get_json()
     if not data or 'name' not in data:
@@ -58,37 +66,74 @@ def create_category():
 
 
 @expenses_bp.route('/budgets', methods=['GET'])
+@login_required
 def list_budgets():
-    return jsonify(ExpenseService.get_budgets())
+    return jsonify(ExpenseService.get_budgets(current_user.id))
 
 
 @expenses_bp.route('/budgets', methods=['POST'])
+@login_required
 def set_budget():
     data = request.get_json()
     if not data or not all(k in data for k in ('category', 'limit_amount')):
         return jsonify({'error': 'category and limit_amount are required'}), 400
-    return jsonify(ExpenseService.set_budget(data)), 201
+    return jsonify(ExpenseService.set_budget(current_user.id, data)), 201
 
 
 @expenses_bp.route('/budgets/<int:budget_id>', methods=['DELETE'])
+@login_required
 def delete_budget(budget_id):
-    return jsonify(ExpenseService.delete_budget(budget_id))
+    return jsonify(ExpenseService.delete_budget(current_user.id, budget_id))
 
 
 @expenses_bp.route('/seed', methods=['POST'])
+@login_required
 def seed_data():
-    result = seed_sample_expenses()
-    return jsonify(result), 201
+    from database.models import Expense
+    from datetime import timedelta
+    
+    if Expense.query.filter_by(user_id=current_user.id).count() > 0:
+        return jsonify({'message': 'Sample data already exists', 'count': 0}), 201
+
+    sample_data = [
+        ('Food & Dining',    'Starbucks coffee',         4.50,  -1),
+        ('Food & Dining',    'Lunch at Subway',          9.75,  -2),
+        ('Food & Dining',    'Grocery shopping',         62.30, -3),
+        ('Transportation',  'Uber ride to office',       12.50, -1),
+        ('Shopping',        'Amazon order - headphones', 89.99, -2),
+        ('Entertainment',   'Netflix subscription',      15.99, -1),
+        ('Utilities',       'Electricity bill',          95.40, -3),
+        ('Housing',         'Rent payment',              1200.00,-1),
+    ]
+
+    today = date.today()
+    expenses = []
+    for category, description, amount, day_offset in sample_data:
+        expense_date = today + timedelta(days=day_offset)
+        expenses.append(Expense(
+            user_id=current_user.id,
+            amount=amount,
+            description=description,
+            category=category,
+            date=expense_date,
+            notes='',
+            is_recurring=False,
+            currency='USD'
+        ))
+
+    db.session.add_all(expenses)
+    db.session.commit()
+    return jsonify({'message': 'Sample data seeded successfully', 'count': len(expenses)}), 201
 
 
 @expenses_bp.route('/clear/preview', methods=['POST'])
+@login_required
 def preview_clear():
-    """Return how many expenses WOULD be deleted for the given filter — no data changed."""
     from database.models import Expense
     data = request.get_json() or {}
     mode = data.get('mode', 'all')
     try:
-        query = Expense.query
+        query = Expense.query.filter_by(user_id=current_user.id)
         if mode == 'date_range':
             date_from = data.get('date_from')
             date_to   = data.get('date_to')
@@ -112,31 +157,26 @@ def preview_clear():
 
 
 @expenses_bp.route('/clear', methods=['DELETE'])
+@login_required
 def clear_all_data():
-    """
-    Delete expenses (and optionally budgets) based on a filter mode.
-
-    Body JSON:
-        mode          : "all" | "date_range" | "single_date" | "category"
-        date_from     : "YYYY-MM-DD"  (for date_range)
-        date_to       : "YYYY-MM-DD"  (for date_range)
-        single_date   : "YYYY-MM-DD"  (for single_date)
-        categories    : ["Food & Dining", ...]  (for category)
-        clear_budgets : true | false  (only respected when mode == "all")
-    """
     from database.models import Expense, Budget
     data = request.get_json() or {}
     mode = data.get('mode', 'all')
 
     try:
-        budgets_deleted = 0
-
         if mode == 'all':
-            expense_count = Expense.query.count()
-            Expense.query.delete()
+            expenses = Expense.query.filter_by(user_id=current_user.id).all()
+            expense_count = len(expenses)
+            for e in expenses:
+                db.session.delete(e)
+            
+            budgets_deleted = 0
             if data.get('clear_budgets', True):
-                budgets_deleted = Budget.query.count()
-                Budget.query.delete()
+                budgets = Budget.query.filter_by(user_id=current_user.id).all()
+                budgets_deleted = len(budgets)
+                for b in budgets:
+                    db.session.delete(b)
+            
             db.session.commit()
             return jsonify({
                 'message': 'All data cleared successfully',
@@ -147,7 +187,7 @@ def clear_all_data():
         elif mode == 'date_range':
             date_from = data.get('date_from')
             date_to   = data.get('date_to')
-            query = Expense.query
+            query = Expense.query.filter_by(user_id=current_user.id)
             if date_from:
                 query = query.filter(Expense.date >= date.fromisoformat(date_from))
             if date_to:
@@ -167,7 +207,7 @@ def clear_all_data():
             single = data.get('single_date')
             if not single:
                 return jsonify({'error': 'single_date is required'}), 400
-            expenses = Expense.query.filter(Expense.date == date.fromisoformat(single)).all()
+            expenses = Expense.query.filter_by(user_id=current_user.id).filter(Expense.date == date.fromisoformat(single)).all()
             count = len(expenses)
             for e in expenses:
                 db.session.delete(e)
@@ -182,7 +222,7 @@ def clear_all_data():
             cats = data.get('categories', [])
             if not cats:
                 return jsonify({'error': 'No categories specified'}), 400
-            expenses = Expense.query.filter(Expense.category.in_(cats)).all()
+            expenses = Expense.query.filter_by(user_id=current_user.id).filter(Expense.category.in_(cats)).all()
             count = len(expenses)
             for e in expenses:
                 db.session.delete(e)
@@ -193,8 +233,7 @@ def clear_all_data():
                 'budgets_deleted': 0,
             })
 
-        else:
-            return jsonify({'error': f'Unknown mode: {mode}'}), 400
+        return jsonify({'error': f'Unknown mode: {mode}'}), 400
 
     except Exception as e:
         db.session.rollback()
@@ -202,85 +241,47 @@ def clear_all_data():
 
 
 @expenses_bp.route('/upload', methods=['POST'])
+@login_required
 def upload_csv():
-    """
-    Accept a CSV file and bulk-import expenses.
-
-    Required columns : date, description, amount, category
-    Optional columns : notes, is_recurring, currency
-
-    Expected date format: YYYY-MM-DD
-    """
     if 'file' not in request.files:
-        return jsonify({'error': 'No file uploaded. Send the file as multipart/form-data with key "file".'}), 400
+        return jsonify({'error': 'No file uploaded'}), 400
 
     file = request.files['file']
     if not file.filename or not file.filename.lower().endswith('.csv'):
-        return jsonify({'error': 'Only CSV files are accepted (.csv extension required).'}), 400
+        return jsonify({'error': 'Only CSV files are accepted'}), 400
 
     REQUIRED_COLS = {'date', 'description', 'amount', 'category'}
 
     try:
         stream  = io.StringIO(file.stream.read().decode('utf-8-sig'))
         df      = pd.read_csv(stream)
-
-        # Normalise column names
         df.columns = [c.strip().lower() for c in df.columns]
 
         missing = REQUIRED_COLS - set(df.columns)
         if missing:
-            return jsonify({
-                'error': f'Missing required columns: {", ".join(sorted(missing))}',
-                'required_columns': list(REQUIRED_COLS),
-                'optional_columns': ['notes', 'is_recurring', 'currency'],
-                'example_row': {
-                    'date': '2024-01-15',
-                    'description': 'Coffee at Starbucks',
-                    'amount': '4.50',
-                    'category': 'Food & Dining',
-                    'notes': 'morning coffee',
-                    'is_recurring': 'false',
-                    'currency': 'USD',
-                },
-            }), 422
+            return jsonify({'error': f'Missing columns: {", ".join(missing)}'}), 422
 
-        # Fill optional columns with defaults
-        if 'notes'        not in df.columns: df['notes']        = ''
-        if 'is_recurring' not in df.columns: df['is_recurring'] = False
-        if 'currency'     not in df.columns: df['currency']     = 'USD'
-
-        imported   = 0
-        skipped    = 0
-        errors     = []
+        imported = 0
+        skipped  = 0
+        errors   = []
 
         for idx, row in df.iterrows():
             try:
-                row_date = pd.to_datetime(str(row['date']).strip()).date()
                 expense_data = {
                     'amount':       float(str(row['amount']).replace(',', '')),
                     'description':  str(row['description']).strip(),
                     'category':     str(row['category']).strip(),
-                    'date':         row_date.isoformat(),
+                    'date':         pd.to_datetime(str(row['date']).strip()).date().isoformat(),
                     'notes':        str(row.get('notes', '') or '').strip(),
                     'is_recurring': str(row.get('is_recurring', 'false')).lower() in ('true', '1', 'yes'),
                     'currency':     str(row.get('currency', 'USD')).strip().upper() or 'USD',
                 }
-                if not expense_data['description'] or expense_data['amount'] <= 0:
-                    skipped += 1
-                    errors.append(f'Row {idx + 2}: skipped (empty description or non-positive amount)')
-                    continue
-                ExpenseService.create(expense_data)
+                ExpenseService.create(current_user.id, expense_data)
                 imported += 1
             except Exception as row_err:
                 skipped += 1
                 errors.append(f'Row {idx + 2}: {str(row_err)}')
 
-        return jsonify({
-            'message':  f'Import complete: {imported} imported, {skipped} skipped.',
-            'imported': imported,
-            'skipped':  skipped,
-            'errors':   errors[:10],  # cap at 10 errors
-        }), 201
-
+        return jsonify({'message': f'Import complete: {imported} imported, {skipped} skipped.', 'imported': imported, 'skipped': skipped}), 201
     except Exception as e:
         return jsonify({'error': f'Failed to parse CSV: {str(e)}'}), 500

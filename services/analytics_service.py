@@ -8,8 +8,8 @@ from collections import defaultdict
 class AnalyticsService:
 
     @staticmethod
-    def _get_dataframe():
-        expenses = Expense.query.all()
+    def _get_dataframe(user_id):
+        expenses = Expense.query.filter_by(user_id=user_id).all()
         if not expenses:
             return pd.DataFrame(columns=['id', 'amount', 'description', 'category', 'date', 'currency'])
         data = [e.to_dict() for e in expenses]
@@ -19,8 +19,8 @@ class AnalyticsService:
         return df
 
     @staticmethod
-    def get_summary():
-        df = AnalyticsService._get_dataframe()
+    def get_summary(user_id):
+        df = AnalyticsService._get_dataframe(user_id)
         if df.empty:
             return {
                 'total_expenses': 0, 'total_amount': 0, 'avg_per_day': 0,
@@ -30,7 +30,7 @@ class AnalyticsService:
             }
 
         today = pd.Timestamp.today()
-        this_month_start = today.replace(day=1)
+        this_month_start = today.replace(day=1).normalize()
         last_month_start = (this_month_start - pd.DateOffset(months=1))
         last_month_end = this_month_start - pd.Timedelta(days=1)
         week_start = today - pd.Timedelta(days=7)
@@ -54,7 +54,7 @@ class AnalyticsService:
             'total_expenses': len(df),
             'total_amount': round(total, 2),
             'avg_per_day': round(avg_per_day, 2),
-            'avg_per_expense': round(float(df['amount'].mean()), 2),
+            'avg_per_expense': round(float(df['amount'].mean()) if not df.empty else 0, 2),
             'this_month': round(this_month_total, 2),
             'last_month': round(last_month_total, 2),
             'this_week': round(float(this_week_df['amount'].sum()), 2),
@@ -64,8 +64,8 @@ class AnalyticsService:
         }
 
     @staticmethod
-    def by_category():
-        df = AnalyticsService._get_dataframe()
+    def by_category(user_id):
+        df = AnalyticsService._get_dataframe(user_id)
         if df.empty:
             return []
         cat_groups = df.groupby('category').agg(
@@ -80,38 +80,36 @@ class AnalyticsService:
         return cat_groups.sort_values('total', ascending=False).to_dict(orient='records')
 
     @staticmethod
-    def by_date(period='daily', days=30):
-        df = AnalyticsService._get_dataframe()
+    def by_date(user_id, period='daily', days=30):
+        df = AnalyticsService._get_dataframe(user_id)
         if df.empty:
             return []
-        cutoff = pd.Timestamp.today() - pd.Timedelta(days=days)
+        cutoff = pd.Timestamp.today().normalize() - pd.Timedelta(days=days)
         df = df[df['date'] >= cutoff]
         if df.empty:
             return []
 
         if period == 'daily':
             df['period'] = df['date'].dt.date
-            # Create continuous date range
             date_range = pd.date_range(start=cutoff.date(), end=pd.Timestamp.today().date(), freq='D')
             grouped = df.groupby('period')['amount'].sum().reindex(date_range, fill_value=0).reset_index()
             grouped.columns = ['date', 'total']
         elif period == 'weekly':
             df['period'] = df['date'].dt.to_period('W').apply(lambda r: str(r.start_time.date()))
-            # For weekly, it's harder to fill, but for now keep as is
             grouped = df.groupby('period')['amount'].sum().reset_index()
             grouped.columns = ['date', 'total']
         elif period == 'monthly':
             df['period'] = df['date'].dt.to_period('M').apply(lambda r: str(r.start_time.date()))
-            # For monthly, keep as is
             grouped = df.groupby('period')['amount'].sum().reset_index()
             grouped.columns = ['date', 'total']
 
         grouped['total'] = grouped['total'].round(2)
+        grouped['date'] = grouped['date'].apply(lambda x: str(x))
         return grouped.sort_values('date').to_dict(orient='records')
 
     @staticmethod
-    def monthly_breakdown():
-        df = AnalyticsService._get_dataframe()
+    def monthly_breakdown(user_id):
+        df = AnalyticsService._get_dataframe(user_id)
         if df.empty:
             return []
         df['month'] = df['date'].dt.to_period('M')
@@ -121,13 +119,13 @@ class AnalyticsService:
         return grouped.sort_values('month').to_dict(orient='records')
 
     @staticmethod
-    def budget_vs_actual():
-        df = AnalyticsService._get_dataframe()
-        budgets = Budget.query.all()
+    def budget_vs_actual(user_id):
+        df = AnalyticsService._get_dataframe(user_id)
+        budgets = Budget.query.filter_by(user_id=user_id).all()
         if not budgets:
             return []
 
-        today = pd.Timestamp.today()
+        today = pd.Timestamp.today().normalize()
         this_month_start = today.replace(day=1)
         this_month_df = df[df['date'] >= this_month_start] if not df.empty else df
 
@@ -150,6 +148,6 @@ class AnalyticsService:
         return sorted(results, key=lambda x: x['pct_used'], reverse=True)
 
     @staticmethod
-    def recent_expenses(limit=10):
-        expenses = Expense.query.order_by(Expense.date.desc(), Expense.created_at.desc()).limit(limit).all()
+    def recent_expenses(user_id, limit=10):
+        expenses = Expense.query.filter_by(user_id=user_id).order_by(Expense.date.desc(), Expense.created_at.desc()).limit(limit).all()
         return [e.to_dict() for e in expenses]

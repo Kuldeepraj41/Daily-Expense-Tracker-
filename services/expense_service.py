@@ -6,8 +6,8 @@ from datetime import date, datetime
 class ExpenseService:
 
     @staticmethod
-    def get_all(category=None, subcategory=None, start_date=None, end_date=None, search=None, sort_by='date', order='desc'):
-        query = Expense.query
+    def get_all(user_id, category=None, subcategory=None, start_date=None, end_date=None, search=None, sort_by='date', order='desc'):
+        query = Expense.query.filter_by(user_id=user_id)
 
         if category and category != 'all':
             query = query.filter(Expense.category == category)
@@ -29,13 +29,14 @@ class ExpenseService:
         return [e.to_dict() for e in query.all()]
 
     @staticmethod
-    def get_by_id(expense_id):
-        expense = Expense.query.get_or_404(expense_id)
+    def get_by_id(user_id, expense_id):
+        expense = Expense.query.filter_by(id=expense_id, user_id=user_id).first_or_404()
         return expense.to_dict()
 
     @staticmethod
-    def create(data):
+    def create(user_id, data):
         expense = Expense(
+            user_id=user_id,
             amount=float(data['amount']),
             description=data['description'].strip(),
             category=data['category'],
@@ -52,8 +53,8 @@ class ExpenseService:
         return expense.to_dict()
 
     @staticmethod
-    def update(expense_id, data):
-        expense = Expense.query.get_or_404(expense_id)
+    def update(user_id, expense_id, data):
+        expense = Expense.query.filter_by(id=expense_id, user_id=user_id).first_or_404()
         if 'amount' in data:
             expense.amount = float(data['amount'])
         if 'description' in data:
@@ -79,8 +80,8 @@ class ExpenseService:
         return expense.to_dict()
 
     @staticmethod
-    def delete(expense_id):
-        expense = Expense.query.get_or_404(expense_id)
+    def delete(user_id, expense_id):
+        expense = Expense.query.filter_by(id=expense_id, user_id=user_id).first_or_404()
         db.session.delete(expense)
         db.session.commit()
         return {'message': 'Expense deleted successfully'}
@@ -91,6 +92,9 @@ class ExpenseService:
 
     @staticmethod
     def create_category(data):
+        existing = Category.query.filter_by(name=data['name']).first()
+        if existing:
+            return existing.to_dict()
         cat = Category(
             name=data['name'],
             color=data.get('color', '#6366f1'),
@@ -101,12 +105,13 @@ class ExpenseService:
         return cat.to_dict()
 
     @staticmethod
-    def get_budgets():
-        return [b.to_dict() for b in Budget.query.all()]
+    def get_budgets(user_id):
+        return [b.to_dict() for b in Budget.query.filter_by(user_id=user_id).all()]
 
     @staticmethod
-    def set_budget(data):
+    def set_budget(user_id, data):
         existing = Budget.query.filter_by(
+            user_id=user_id,
             category=data['category'],
             period=data.get('period', 'monthly')
         ).first()
@@ -115,6 +120,7 @@ class ExpenseService:
             db.session.commit()
             return existing.to_dict()
         budget = Budget(
+            user_id=user_id,
             category=data['category'],
             limit_amount=float(data['limit_amount']),
             period=data.get('period', 'monthly'),
@@ -126,8 +132,8 @@ class ExpenseService:
         return budget.to_dict()
 
     @staticmethod
-    def delete_budget(budget_id):
-        budget = Budget.query.get_or_404(budget_id)
+    def delete_budget(user_id, budget_id):
+        budget = Budget.query.filter_by(id=budget_id, user_id=user_id).first_or_404()
         db.session.delete(budget)
         db.session.commit()
         return {'message': 'Budget deleted successfully'}
